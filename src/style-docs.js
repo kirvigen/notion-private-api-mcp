@@ -12,7 +12,7 @@
 
 export const STYLE_DOCUMENTATION = {
   overview:
-    "Notion private-API blocks. Each block has a `type`, optional `properties` (rich text), and optional `format`. Rich text is an array of runs: each run is [text] or [text, [[tag, ...args]]]. Multiple annotation tuples can stack on a single run.",
+    "Writing tools accept simplified blocks with a type and the fields in the examples. For text-bearing blocks, pass Markdown in text or native Notion rich text in runs, but not both. Each run is [text] or [text, [[tag, ...args]]]. Reading tools return native Notion blocks with properties and format.",
 
   block_types: [
     {
@@ -27,6 +27,13 @@ export const STYLE_DOCUMENTATION = {
       notion_type: "header",
       markdown: "# Heading",
       example_markdown: "# Заголовок верхнего уровня",
+    },
+    {
+      type: "equation",
+      notion_type: "equation",
+      markdown: "Standalone \\(...\\), $$...$$, or \\[...\\]. Display delimiters can also be on their own lines.",
+      example_blocks: [{ type: "equation", expression: "a^2 + b^2 = c^2" }],
+      notes: "Pass a raw LaTeX expression without delimiters. A paragraph containing only one unstyled equation becomes an Equation block.",
     },
     {
       type: "heading_2",
@@ -173,7 +180,9 @@ export const STYLE_DOCUMENTATION = {
     {
       tag: "e",
       meaning: "inline equation (LaTeX)",
+      markdown: "\\(a^2 + b^2 = c^2\\)",
       run_example: ["⁍", [["e", "a^2 + b^2 = c^2"]]],
+      notes: "Use \\(...\\) in Markdown or put the equation run in a block's runs array. Standalone equations become native Equation blocks.",
     },
     {
       tag: "d",
@@ -211,15 +220,15 @@ export const STYLE_DOCUMENTATION = {
         "table_block_column_header: boolean",
         "table_block_row_header: boolean",
       ],
-      note: "Tables are not produced by the Markdown parser — they require composing `table` + child `table_row` blocks manually.",
+      note: "Table construction is not supported yet.",
     },
   ],
 
-  markdown_supported_inline: ["**bold**", "__bold__", "*italic*", "_italic_", "`code`", "[text](url)", "escaped \\*"],
+  markdown_supported_inline: ["**bold**", "__bold__", "*italic*", "_italic_", "`code`", "[text](url)", "\\(LaTeX\\)", "escaped \\*"],
 
   markdown_unsupported_currently: [
     "~~strikethrough~~ (not emitted)",
-    "images ![alt](url) (not emitted — use `blocks[]` or Notion UI)",
+    "images ![alt](url) (not emitted — use the Notion UI)",
     "tables | a | b | (not emitted)",
     "nested lists (flattened to the same level)",
     "colors / highlights (pass via `blocks[]`)",
@@ -247,10 +256,17 @@ export const STYLE_DOCUMENTATION = {
     blocks_json_with_color: [
       {
         type: "paragraph",
-        // When passing `blocks[]` directly, `text` is still parsed for inline
-        // markdown, so combine it with pre-built rich-text via `runs` if you
-        // need colors. A simpler path: author as Markdown and post-edit.
-        text: "Обычный текст, затем цветной фрагмент через blocks[] + h.",
+        runs: [["Обычный текст, затем "], ["цветной фрагмент", [["h", "red_background"]]]],
+      },
+    ],
+    blocks_json_with_equation: [
+      {
+        type: "toggle",
+        text: "Расчёт Z",
+        children: [{
+          type: "equation",
+          expression: "Z = \\frac{\\hat{\\theta}}{\\mathrm{SE}}",
+        }],
       },
     ],
   },

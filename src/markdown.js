@@ -2,8 +2,34 @@ import path from "node:path";
 
 // Parses inline markdown into Notion's title rich-text runs:
 //   [[text]] | [[text, [["b"]]]] | [[text, [["a", "href"]]]]
-// Handles: **bold**, __bold__, *italic*, _italic_, `code`, [text](url).
+// Handles: **bold**, __bold__, *italic*, _italic_, `code`, [text](url), and LaTeX in \(...\).
 // Nesting is supported via a shared annotations stack.
+function findMathEnd(text, start) {
+  if (!text.startsWith("\\(", start)) {
+    return -1;
+  }
+  for (let i = start + 2; i < text.length; i += 1) {
+    if (text[i] === "\\") {
+      if (text[i + 1] === ")") {
+        return i;
+      }
+      i += 1;
+    }
+  }
+  return -1;
+}
+
+export function standaloneEquation(text) {
+  const source = String(text ?? "").trim();
+  if (source.startsWith("\\(")) {
+    const end = findMathEnd(source, 0);
+    return end >= 0 && end === source.length - 2 ? source.slice(2, end).trim() : "";
+  }
+  const closing = source.startsWith("$$") ? "$$" : source.startsWith("\\[") ? "\\]" : "";
+  const end = closing ? source.indexOf(closing, 2) : -1;
+  return end >= 0 && end === source.length - 2 ? source.slice(2, end).trim() : "";
+}
+
 export function parseInlineMarkdown(input) {
   const text = String(input ?? "");
   if (!text) {
@@ -43,6 +69,17 @@ export function parseInlineMarkdown(input) {
 
   while (i < text.length) {
     const ch = text[i];
+
+    const mathEnd = findMathEnd(text, i);
+    if (mathEnd !== -1) {
+      const expression = text.slice(i + 2, mathEnd).trim();
+      if (expression) {
+        flush();
+        pushRun("⁍", [["e", expression]]);
+        i = mathEnd + 2;
+        continue;
+      }
+    }
 
     // Escape: backslash keeps the next character literal.
     if (ch === "\\" && i + 1 < text.length) {
@@ -130,6 +167,11 @@ export function parseInlineMarkdown(input) {
 function findClosingMarker(text, startIndex, marker) {
   let i = startIndex;
   while (i < text.length) {
+    const mathEnd = findMathEnd(text, i);
+    if (mathEnd !== -1) {
+      i = mathEnd + 2;
+      continue;
+    }
     if (text[i] === "\\") {
       i += 2;
       continue;
@@ -160,6 +202,11 @@ function findMatching(text, openIndex, openCh, closeCh) {
   let i = openIndex;
   while (i < text.length) {
     const ch = text[i];
+    const mathEnd = findMathEnd(text, i);
+    if (mathEnd !== -1) {
+      i = mathEnd + 2;
+      continue;
+    }
     if (ch === "\\") {
       i += 2;
       continue;
@@ -197,8 +244,8 @@ export function parseMarkdownToBlocks(markdown) {
   let codeFence = null;
   let codeLines = [];
 
-  for (const rawLine of lines) {
-    const line = rawLine ?? "";
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
 
     if (codeFence) {
       if (line.startsWith("```")) {
@@ -228,6 +275,25 @@ export function parseMarkdownToBlocks(markdown) {
       codeFence = { language: codeMatch[1] || "plain text" };
       codeLines = [];
       continue;
+    }
+
+    const equation = standaloneEquation(trimmed);
+    if (equation) {
+      pushParagraph(blocks, paragraph);
+      blocks.push({ type: "equation", expression: equation });
+      continue;
+    }
+
+    if (trimmed === "$$" || trimmed === "\\[") {
+      const closing = trimmed === "$$" ? "$$" : "\\]";
+      const end = lines.findIndex((candidate, i) => i > index && candidate.trim() === closing);
+      const expression = end > index ? lines.slice(index + 1, end).join("\n").trim() : "";
+      if (expression) {
+        pushParagraph(blocks, paragraph);
+        blocks.push({ type: "equation", expression });
+        index = end;
+        continue;
+      }
     }
 
     if (/^---+$/.test(trimmed) || /^\*\*\*+$/.test(trimmed)) {

@@ -11,6 +11,7 @@ import { getStyleDocumentation } from "./style-docs.js";
 
 const BLOCK_SCHEMA = z.object({}).catchall(z.unknown());
 const BLOCKS_SCHEMA = z.array(BLOCK_SCHEMA);
+const BLOCKS_DESCRIPTION = "Simplified blocks. Use {type: 'equation', expression: 'x^2'} for a native Equation block, or \\(...\\) inside text for inline LaTeX. Standalone formulas become Equation blocks.";
 
 function textResult(data) {
   return {
@@ -108,7 +109,7 @@ function buildServer() {
   server.registerTool("get_style_documentation", {
     title: "Notion Style Documentation",
     description:
-      "Return the catalog of supported block types, inline annotations (bold/italic/code/link/color/mention), Markdown-to-Notion mapping and block format hints used by this MCP server. Call this before composing complex pages to know what styles you can produce.",
+      "Return the catalog of supported block types, native rich-text runs, LaTeX equations, Markdown-to-Notion mapping and block format hints used by this MCP server. Call this before composing complex pages to know what styles you can produce.",
     inputSchema: {},
   }, async () => runTool(async () => textResult(getStyleDocumentation())));
 
@@ -129,7 +130,7 @@ function buildServer() {
       parent_page_id: z.string().describe("Parent page id or page URL."),
       title: z.string().describe("Title for the new page."),
       markdown: z.string().optional().describe("Markdown content to convert into blocks."),
-      blocks: BLOCKS_SCHEMA.optional().describe("Simplified block JSON."),
+      blocks: BLOCKS_SCHEMA.optional().describe(BLOCKS_DESCRIPTION),
     },
   }, async (args) => runTool(async () => textResult(
     await notion.createPage({
@@ -145,7 +146,7 @@ function buildServer() {
     inputSchema: {
       page_id: z.string().describe("Page id or page URL."),
       markdown: z.string().optional().describe("Markdown content to convert into blocks."),
-      blocks: BLOCKS_SCHEMA.optional().describe("Simplified block JSON."),
+      blocks: BLOCKS_SCHEMA.optional().describe(BLOCKS_DESCRIPTION),
       after_block_id: z.string().optional().describe("Optional id of an existing direct child block; new blocks are inserted immediately after it. Must be a direct child of page_id."),
     },
   }, async (args) => runTool(async () => textResult(
@@ -162,7 +163,7 @@ function buildServer() {
     inputSchema: {
       page_id: z.string().describe("Page id or page URL."),
       markdown: z.string().optional().describe("Markdown content to convert into blocks."),
-      blocks: BLOCKS_SCHEMA.optional().describe("Simplified block JSON."),
+      blocks: BLOCKS_SCHEMA.optional().describe(BLOCKS_DESCRIPTION),
     },
   }, async (args) => runTool(async () => textResult(
     await notion.replacePageContent({
