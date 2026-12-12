@@ -116,6 +116,17 @@ export const STYLE_DOCUMENTATION = {
       }],
       notes: "Pass a rectangular rows array. Cells support inline Markdown, numbers, booleans, and null (empty cell). Optional column_header and row_header mark the first row and column as headers. Set optional column_widths in pixels.",
     },
+    {
+      type: "image",
+      notion_type: "image",
+      markdown: "Pass an explicit image block in blocks[].",
+      example_blocks: [{
+        type: "image",
+        file_path: "/absolute/path/to/chart.png",
+        caption: "Monthly results · [source](https://example.com/report)",
+      }],
+      notes: "PNG, JPEG, GIF, and WebP files on the MCP server are uploaded as private Notion attachments. file_path is relative to the server's working directory when it is not absolute. The optional caption supports inline Markdown.",
+    },
   ],
 
   inline_annotations: [
@@ -241,7 +252,7 @@ export const STYLE_DOCUMENTATION = {
 
   markdown_unsupported_currently: [
     "~~strikethrough~~ (not emitted)",
-    "images ![alt](url) (not emitted — use the Notion UI)",
+    "images ![alt](url) (use a simplified image block with file_path)",
     "nested lists (flattened to the same level)",
     "colors / highlights (pass via `blocks[]`)",
   ],

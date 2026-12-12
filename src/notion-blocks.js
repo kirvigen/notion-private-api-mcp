@@ -16,6 +16,7 @@ const BLOCK_TYPE_MAP = {
   equation: "equation",
   divider: "divider",
   table: "table",
+  image: "image",
 };
 
 function titleValue(text) {
@@ -116,6 +117,16 @@ function normalizeBlock(block) {
     };
   }
 
+  if (type === "image") {
+    if (typeof block.file_path !== "string" || !block.file_path.trim()) {
+      throw new Error("An image needs a nonempty file_path on the MCP server.");
+    }
+    if (block.children?.length) {
+      throw new Error("An image cannot contain child blocks.");
+    }
+    return { type, filePath: block.file_path, caption: block.caption };
+  }
+
   return {
     type,
     text: block.text ?? "",
@@ -146,6 +157,8 @@ function blockProperties(block) {
       return { title: titleValue(block.expression) };
     case "table":
       return undefined;
+    case "image":
+      return { caption: parseInlineMarkdown(String(block.caption ?? "")) };
     default:
       return {
         title: block.runs ?? richTextValue(block.text),
@@ -250,6 +263,10 @@ function walkBlocks(inputBlocks, parentId, spaceId, tree, rootIds, depth = 0) {
     if (block.type === "table") {
       addTableRows(block, payload, tree.setOps);
     }
+    if (block.type === "image") {
+      tree.images.push({ payload, filePath: block.filePath });
+    }
+
     tree.setOps.push({
       id,
       table: "block",
@@ -264,7 +281,7 @@ function walkBlocks(inputBlocks, parentId, spaceId, tree, rootIds, depth = 0) {
 
 export function buildBlockTree(blocks, pageId, spaceId) {
   const inputBlocks = Array.isArray(blocks) ? blocks : [];
-  const tree = { rootIds: [], setOps: [] };
+  const tree = { rootIds: [], setOps: [], images: [] };
   walkBlocks(inputBlocks, pageId, spaceId, tree, tree.rootIds);
   return tree;
 }
