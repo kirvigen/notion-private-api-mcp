@@ -1,5 +1,27 @@
 import crypto from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
 import { buildBlockTree } from "./notion-blocks.js";
+
+const PNG_SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+
+function imageInfo(bytes) {
+  if (bytes.length >= 24 && bytes.subarray(0, 8).equals(PNG_SIGNATURE)
+    && bytes.toString("ascii", 12, 16) === "IHDR") {
+    return { type: "image/png", width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+  }
+  if (bytes.length >= 10 && ["GIF87a", "GIF89a"].includes(bytes.toString("ascii", 0, 6))) {
+    return { type: "image/gif", width: bytes.readUInt16LE(6), height: bytes.readUInt16LE(8) };
+  }
+  if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) {
+    return { type: "image/jpeg" };
+  }
+  if (bytes.length >= 12 && bytes.toString("ascii", 0, 4) === "RIFF"
+    && bytes.toString("ascii", 8, 12) === "WEBP") {
+    return { type: "image/webp" };
+  }
+  throw new Error("Image file must be a PNG, JPEG, GIF, or WebP.");
+}
 
 function env(name, fallback = "") {
   return process.env[name] || fallback;
@@ -345,14 +367,84 @@ export class NotionClient {
     };
   }
 
+  async attachImages(blockTree, pageId, spaceId) {
+    for (const { payload, filePath } of blockTree.images) {
+      const absolutePath = path.resolve(filePath);
+      if (!(await fs.stat(absolutePath)).isFile()) {
+        throw new Error("Image file_path must point to a regular file.");
+      }
+      const bytes = await fs.readFile(absolutePath);
+      const { type, width, height } = imageInfo(bytes);
+      const name = path.basename(absolutePath);
+
+      let upload;
+      try {
+        upload = await this.privatePost("/api/v3/getUploadFileUrl", {
+          bucket: "secure",
+          name,
+          contentType: type,
+          record: { table: "block", id: pageId, spaceId },
+        });
+      } catch {
+        throw new Error(`Notion could not reserve an upload for ${name}.`);
+      }
+
+      let uploadUrl;
+      try {
+        uploadUrl = new URL(upload.signedPutUrl);
+      } catch {
+        throw new Error("Notion did not return a valid image upload URL.");
+      }
+      const attachment = /^attachment:([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}):.+$/i.exec(upload.url);
+      if (!attachment || uploadUrl.protocol !== "https:" || uploadUrl.username || uploadUrl.password
+        || (upload.type && upload.type !== "PUT")) {
+        throw new Error("Notion returned an unexpected secure image upload.");
+      }
+
+      const headers = new Headers(upload.putHeaders ?? {});
+      headers.delete("Cookie");
+      headers.delete("Authorization");
+      if (!headers.has("Content-Type")) {
+        headers.set("Content-Type", type);
+      }
+      let response;
+      try {
+        response = await fetch(uploadUrl, { method: "PUT", headers, body: bytes, redirect: "error" });
+      } catch {
+        throw new Error(`Notion image upload failed for ${name}.`);
+      }
+      if (!response.ok) {
+        throw new Error(`Notion image upload failed for ${name} (HTTP ${response.status}).`);
+      }
+
+      Object.assign(payload.properties, {
+        title: [[name]],
+        size: [[`${Math.ceil(bytes.length / 1024)} KiB`]],
+        source: [[upload.url]],
+      });
+      payload.file_ids = [attachment[1]];
+      payload.format = {
+        display_source: upload.url,
+        block_page_width: true,
+        block_preserve_scale: true,
+        ...(width && height ? { block_width: width, block_aspect_ratio: height / width } : {}),
+      };
+    }
+  }
+
   async createPage({ parentPageId, title, blocks = [] }) {
     const parent = await this.getBlock(parentPageId);
     const parentId = this.normalizeId(parentPageId);
     const spaceId = parent.space_id;
     const pageId = crypto.randomUUID();
     const now = Date.now();
-    const existingContent = Array.isArray(parent.content) ? parent.content : [];
     const blockTree = buildBlockTree(blocks, pageId, spaceId);
+    // The new page does not exist until the transaction commits. Reserve uploads
+    // against its existing parent in the same workspace.
+    const currentParent = blockTree.images.length
+      ? await this.reloadAfterImageUploads(blockTree, parentId, spaceId)
+      : parent;
+    const existingContent = Array.isArray(currentParent.content) ? currentParent.content : [];
 
     const pagePayload = {
       id: pageId,
@@ -403,22 +495,33 @@ export class NotionClient {
     const page = await this.getBlock(pageId);
     const normalizedPageId = this.normalizeId(pageId);
     const spaceId = page.space_id;
-    const existingContent = Array.isArray(page.content) ? page.content : [];
     const blockTree = buildBlockTree(blocks, normalizedPageId, spaceId);
-
-    let nextContent;
-    if (afterBlockId) {
-      const normalizedAfter = this.normalizeId(afterBlockId);
-      const anchorIndex = existingContent.indexOf(normalizedAfter);
-      if (anchorIndex === -1) {
+    const normalizedAfter = afterBlockId ? this.normalizeId(afterBlockId) : null;
+    const anchorIndex = (content) => {
+      const index = content.indexOf(normalizedAfter);
+      if (index === -1) {
         throw new Error(
           `after_block_id ${normalizedAfter} is not a direct child of page ${normalizedPageId}`,
         );
       }
+      return index;
+    };
+    let existingContent = Array.isArray(page.content) ? page.content : [];
+    if (blockTree.images.length) {
+      if (normalizedAfter) {
+        anchorIndex(existingContent);
+      }
+      const currentPage = await this.reloadAfterImageUploads(blockTree, normalizedPageId, spaceId);
+      existingContent = Array.isArray(currentPage.content) ? currentPage.content : [];
+    }
+
+    let nextContent;
+    if (normalizedAfter) {
+      const index = anchorIndex(existingContent);
       nextContent = [
-        ...existingContent.slice(0, anchorIndex + 1),
+        ...existingContent.slice(0, index + 1),
         ...blockTree.rootIds,
-        ...existingContent.slice(anchorIndex + 1),
+        ...existingContent.slice(index + 1),
       ];
     } else {
       nextContent = [...existingContent, ...blockTree.rootIds];
@@ -441,7 +544,7 @@ export class NotionClient {
       page_id: normalizedPageId,
       appended_block_ids: blockTree.rootIds,
       appended_block_count: blockTree.rootIds.length,
-      inserted_after: afterBlockId ? this.normalizeId(afterBlockId) : null,
+      inserted_after: normalizedAfter,
     };
   }
 
@@ -451,6 +554,14 @@ export class NotionClient {
     const spaceId = page.space_id;
     const existingContent = Array.isArray(page.content) ? page.content : [];
     const blockTree = buildBlockTree(blocks, normalizedPageId, spaceId);
+    if (blockTree.images.length) {
+      const currentPage = await this.reloadAfterImageUploads(blockTree, normalizedPageId, spaceId);
+      const currentContent = Array.isArray(currentPage.content) ? currentPage.content : [];
+      if (existingContent.length !== currentContent.length
+        || existingContent.some((id, index) => id !== currentContent[index])) {
+        throw new Error("Page content changed during image upload. Read the page before retrying the replacement.");
+      }
+    }
 
     const operations = [
       ...blockTree.setOps,
@@ -478,6 +589,15 @@ export class NotionClient {
       new_block_ids: blockTree.rootIds,
       new_block_count: blockTree.rootIds.length,
     };
+  }
+
+  async reloadAfterImageUploads(blockTree, pageId, spaceId) {
+    await this.attachImages(blockTree, pageId, spaceId);
+    const page = await this.getBlock(pageId);
+    if (page.space_id !== spaceId || page.alive === false) {
+      throw new Error("The target page changed workspace or was archived during image upload.");
+    }
+    return page;
   }
 
   async updateBlockText({ blockId, text }) {

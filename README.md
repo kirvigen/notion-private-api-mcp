@@ -84,7 +84,7 @@ Then register it in your MCP client ([Claude Desktop / Claude Code](#usage-with-
 | `get_style_documentation` | Catalog of supported block types & inline annotations (call before composing complex pages) |
 | `markdown_to_blocks` | Preview how Markdown parses into the simplified block JSON |
 | `create_page` | Create a child page under another page, from blocks or Markdown |
-| `append_blocks` | Append blocks/Markdown to a page (at the end, or after a given block) |
+| `append_blocks` | Append blocks or Markdown to a page, including native tables and private image attachments |
 | `replace_page_content` | Replace the direct child blocks of a page |
 | `update_block_text` | Replace the plain-text content of a block (e.g. a code block) |
 | `delete_blocks` | Remove (archive) direct child blocks from a page |
@@ -176,12 +176,64 @@ Tools that write accept a plain-JSON **simplified block** format:
 ```
 
 Supported types: `paragraph`, `heading_1`/`2`/`3`, `bulleted_list_item`, `numbered_list_item`,
-`to_do`, `toggle`, `quote`, `callout`, `code`, `divider`.
+`to_do`, `toggle`, `quote`, `callout`, `code`, `equation`, `divider`, `table`, `image`.
 
-You can also pass **Markdown** (a stable subset: headings, paragraphs, bullet/numbered lists,
-task items, blockquotes, fenced code, horizontal rules). Call `get_style_documentation` from your
-client for the authoritative, machine-readable catalog. Nested lists, tables and inline formatting
-are not implemented yet.
+### LaTeX equations
+
+Write math as `\(a^2 + b^2 = c^2\)` inside a sentence for a native inline equation. A formula
+on its own line becomes a native Notion Equation block. Standalone `$$...$$` and `\[...\]`
+also create Equation blocks, including when the delimiters are on their own lines. Single dollar
+signs remain literal.
+
+Use the same syntax in a simplified block's `text` field. JSON strings require escaped backslashes.
+To put an equation in a collapsible Notion toggle, pass explicit blocks:
+
+```json
+{
+  "type": "toggle",
+  "text": "Decision boundaries",
+  "children": [
+    { "type": "paragraph", "text": "\\(b_1 = \\frac{\\Phi^{-1}(1-\\alpha/2)}{\\sqrt{t}}\\)" },
+    { "type": "equation", "expression": "b_2 \\approx 1.979" }
+  ]
+}
+```
+
+For text-bearing blocks, use `runs` instead of `text` to supply native Notion rich-text
+annotations directly. Each run is `[text]` or `[text, [[tag, ...args]]]`. An equation run
+uses the `⁍` placeholder with the `e` annotation. A paragraph with only one unstyled
+equation run becomes an Equation block.
+
+### Tables and local images
+
+Pass these blocks to `append_blocks`, `create_page`, or `replace_page_content`.
+
+```json
+[
+  {
+    "type": "table",
+    "rows": [["Month", "Players"], ["November", 90000]],
+    "column_header": true
+  },
+  {
+    "type": "image",
+    "file_path": "/absolute/path/to/monthly-chart.png",
+    "caption": "Monthly players · [source](https://example.com/report)"
+  }
+]
+```
+
+Table rows must all have the same number of cells. Cells accept strings, numbers, booleans, and
+`null` for blanks. Strings support inline Markdown. Use `column_header` for a header row and
+`row_header` for a header column. Optional `column_widths` sets one width per column in pixels.
+
+Image files must be available to the MCP server. Relative paths resolve from its working directory.
+PNG, JPEG, GIF, and WebP are supported. The connector uploads the file as a private Notion
+attachment before writing the page. The caption supports inline Markdown.
+
+The Markdown tools support headings, paragraphs, lists, task items, blockquotes, fenced code,
+horizontal rules, inline formatting, and pipe tables. Use an explicit `image` block for file uploads.
+Call `get_style_documentation` for the machine-readable block examples.
 
 ---
 

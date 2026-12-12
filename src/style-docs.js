@@ -12,7 +12,7 @@
 
 export const STYLE_DOCUMENTATION = {
   overview:
-    "Notion private-API blocks. Each block has a `type`, optional `properties` (rich text), and optional `format`. Rich text is an array of runs: each run is [text] or [text, [[tag, ...args]]]. Multiple annotation tuples can stack on a single run.",
+    "Writing tools accept simplified blocks with a type and the fields in the examples. For text-bearing blocks, pass Markdown in text or native Notion rich text in runs, but not both. Each run is [text] or [text, [[tag, ...args]]]. Reading tools return native Notion blocks with properties and format.",
 
   block_types: [
     {
@@ -27,6 +27,13 @@ export const STYLE_DOCUMENTATION = {
       notion_type: "header",
       markdown: "# Heading",
       example_markdown: "# Заголовок верхнего уровня",
+    },
+    {
+      type: "equation",
+      notion_type: "equation",
+      markdown: "Standalone \\(...\\), $$...$$, or \\[...\\]. Display delimiters can also be on their own lines.",
+      example_blocks: [{ type: "equation", expression: "a^2 + b^2 = c^2" }],
+      notes: "Pass a raw LaTeX expression without delimiters. A paragraph containing only one unstyled equation becomes an Equation block.",
     },
     {
       type: "heading_2",
@@ -95,6 +102,30 @@ export const STYLE_DOCUMENTATION = {
           children: [{ type: "paragraph", text: "Скрытый контент." }],
         },
       ],
+    },
+    {
+      type: "table",
+      notion_type: "table with table_row children",
+      markdown: "Pipe table with a header and a separator row.",
+      example_markdown: "| Game | Players |\n| --- | ---: |\n| Roblox | 224,000 |",
+      example_blocks: [{
+        type: "table",
+        rows: [["Game", "Players"], ["Roblox", 224000]],
+        column_header: true,
+        column_widths: [200, 120],
+      }],
+      notes: "Pass a rectangular rows array. Cells support inline Markdown, numbers, booleans, and null (empty cell). Optional column_header and row_header mark the first row and column as headers. Set optional column_widths in pixels.",
+    },
+    {
+      type: "image",
+      notion_type: "image",
+      markdown: "Pass an explicit image block in blocks[].",
+      example_blocks: [{
+        type: "image",
+        file_path: "/absolute/path/to/chart.png",
+        caption: "Monthly results · [source](https://example.com/report)",
+      }],
+      notes: "PNG, JPEG, GIF, and WebP files on the MCP server are uploaded as private Notion attachments. file_path is relative to the server's working directory when it is not absolute. The optional caption supports inline Markdown.",
     },
   ],
 
@@ -173,7 +204,9 @@ export const STYLE_DOCUMENTATION = {
     {
       tag: "e",
       meaning: "inline equation (LaTeX)",
+      markdown: "\\(a^2 + b^2 = c^2\\)",
       run_example: ["⁍", [["e", "a^2 + b^2 = c^2"]]],
+      notes: "Use \\(...\\) in Markdown or put the equation run in a block's runs array. Standalone equations become native Equation blocks.",
     },
     {
       tag: "d",
@@ -211,16 +244,15 @@ export const STYLE_DOCUMENTATION = {
         "table_block_column_header: boolean",
         "table_block_row_header: boolean",
       ],
-      note: "Tables are not produced by the Markdown parser — they require composing `table` + child `table_row` blocks manually.",
+      note: "The connector generates the native columns and child rows from Markdown or a simplified table block.",
     },
   ],
 
-  markdown_supported_inline: ["**bold**", "__bold__", "*italic*", "_italic_", "`code`", "[text](url)", "escaped \\*"],
+  markdown_supported_inline: ["**bold**", "__bold__", "*italic*", "_italic_", "`code`", "[text](url)", "\\(LaTeX\\)", "escaped \\*"],
 
   markdown_unsupported_currently: [
     "~~strikethrough~~ (not emitted)",
-    "images ![alt](url) (not emitted — use `blocks[]` or Notion UI)",
-    "tables | a | b | (not emitted)",
+    "images ![alt](url) (use a simplified image block with file_path)",
     "nested lists (flattened to the same level)",
     "colors / highlights (pass via `blocks[]`)",
   ],
@@ -247,10 +279,17 @@ export const STYLE_DOCUMENTATION = {
     blocks_json_with_color: [
       {
         type: "paragraph",
-        // When passing `blocks[]` directly, `text` is still parsed for inline
-        // markdown, so combine it with pre-built rich-text via `runs` if you
-        // need colors. A simpler path: author as Markdown and post-edit.
-        text: "Обычный текст, затем цветной фрагмент через blocks[] + h.",
+        runs: [["Обычный текст, затем "], ["цветной фрагмент", [["h", "red_background"]]]],
+      },
+    ],
+    blocks_json_with_equation: [
+      {
+        type: "toggle",
+        text: "Расчёт Z",
+        children: [{
+          type: "equation",
+          expression: "Z = \\frac{\\hat{\\theta}}{\\mathrm{SE}}",
+        }],
       },
     ],
   },
