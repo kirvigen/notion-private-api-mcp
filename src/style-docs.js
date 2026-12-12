@@ -103,6 +103,19 @@ export const STYLE_DOCUMENTATION = {
         },
       ],
     },
+    {
+      type: "table",
+      notion_type: "table with table_row children",
+      markdown: "Pipe table with a header and a separator row.",
+      example_markdown: "| Game | Players |\n| --- | ---: |\n| Roblox | 224,000 |",
+      example_blocks: [{
+        type: "table",
+        rows: [["Game", "Players"], ["Roblox", 224000]],
+        column_header: true,
+        column_widths: [200, 120],
+      }],
+      notes: "Pass a rectangular rows array. Cells support inline Markdown, numbers, booleans, and null (empty cell). Optional column_header and row_header mark the first row and column as headers. Set optional column_widths in pixels.",
+    },
   ],
 
   inline_annotations: [
@@ -220,7 +233,7 @@ export const STYLE_DOCUMENTATION = {
         "table_block_column_header: boolean",
         "table_block_row_header: boolean",
       ],
-      note: "Table construction is not supported yet.",
+      note: "The connector generates the native columns and child rows from Markdown or a simplified table block.",
     },
   ],
 
@@ -229,7 +242,6 @@ export const STYLE_DOCUMENTATION = {
   markdown_unsupported_currently: [
     "~~strikethrough~~ (not emitted)",
     "images ![alt](url) (not emitted — use the Notion UI)",
-    "tables | a | b | (not emitted)",
     "nested lists (flattened to the same level)",
     "colors / highlights (pass via `blocks[]`)",
   ],

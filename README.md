@@ -84,7 +84,7 @@ Then register it in your MCP client ([Claude Desktop / Claude Code](#usage-with-
 | `get_style_documentation` | Catalog of supported block types & inline annotations (call before composing complex pages) |
 | `markdown_to_blocks` | Preview how Markdown parses into the simplified block JSON |
 | `create_page` | Create a child page under another page, from blocks or Markdown |
-| `append_blocks` | Append blocks or Markdown to a page |
+| `append_blocks` | Append blocks or Markdown to a page, including native tables |
 | `replace_page_content` | Replace the direct child blocks of a page |
 | `update_block_text` | Replace the plain-text content of a block (e.g. a code block) |
 | `delete_blocks` | Remove (archive) direct child blocks from a page |
@@ -176,7 +176,7 @@ Tools that write accept a plain-JSON **simplified block** format:
 ```
 
 Supported types: `paragraph`, `heading_1`/`2`/`3`, `bulleted_list_item`, `numbered_list_item`,
-`to_do`, `toggle`, `quote`, `callout`, `code`, `equation`, `divider`.
+`to_do`, `toggle`, `quote`, `callout`, `code`, `equation`, `divider`, `table`.
 
 ### LaTeX equations
 
@@ -204,8 +204,26 @@ annotations directly. Each run is `[text]` or `[text, [[tag, ...args]]]`. An equ
 uses the `⁍` placeholder with the `e` annotation. A paragraph with only one unstyled
 equation run becomes an Equation block.
 
+### Native tables
+
+Pass these blocks to `append_blocks`, `create_page`, or `replace_page_content`.
+
+```json
+[
+  {
+    "type": "table",
+    "rows": [["Month", "Players"], ["November", 90000]],
+    "column_header": true
+  }
+]
+```
+
+Table rows must all have the same number of cells. Cells accept strings, numbers, booleans, and
+`null` for blanks. Strings support inline Markdown. Use `column_header` for a header row and
+`row_header` for a header column. Optional `column_widths` sets one width per column in pixels.
+
 The Markdown tools support headings, paragraphs, lists, task items, blockquotes, fenced code,
-horizontal rules, and inline formatting.
+horizontal rules, inline formatting, and pipe tables.
 Call `get_style_documentation` for the machine-readable block examples.
 
 ---

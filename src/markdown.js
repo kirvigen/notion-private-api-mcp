@@ -236,6 +236,39 @@ function pushParagraph(blocks, lines) {
   lines.length = 0;
 }
 
+function splitTableRow(line) {
+  const text = line?.trim() ?? "";
+  if (!text.includes("|")) {
+    return null;
+  }
+  const cells = [""];
+  for (let i = 0; i < text.length; i += 1) {
+    const character = text[i];
+    const mathEnd = findMathEnd(text, i);
+    if (mathEnd !== -1) {
+      cells[cells.length - 1] += text.slice(i, mathEnd + 2);
+      i = mathEnd + 1;
+    } else if (character === "\\" && i + 1 < text.length) {
+      const next = text[++i];
+      cells[cells.length - 1] += next === "|" ? next : "\\" + next;
+    } else if (character === "|") {
+      cells.push("");
+    } else {
+      cells[cells.length - 1] += character;
+    }
+  }
+  if (cells.length === 1) {
+    return null;
+  }
+  if (text.startsWith("|")) {
+    cells.shift();
+  }
+  if (text.endsWith("|") && cells.at(-1) === "") {
+    cells.pop();
+  }
+  return cells.map((cell) => cell.trim());
+}
+
 export function parseMarkdownToBlocks(markdown) {
   const normalized = String(markdown ?? "").replace(/\r\n/g, "\n");
   const lines = normalized.split("\n");
@@ -350,6 +383,28 @@ export function parseMarkdownToBlocks(markdown) {
         type: "quote",
         text: quoteMatch[1].trim(),
       });
+      continue;
+    }
+
+    const header = splitTableRow(line);
+    const delimiter = header?.length ? splitTableRow(lines[index + 1]) : null;
+    if (delimiter && delimiter.length === header.length && delimiter.every((cell) => /^:?-{3,}:?$/.test(cell))) {
+      pushParagraph(blocks, paragraph);
+      const rows = [header];
+      index += 1;
+      while (true) {
+        const nextLine = lines[index + 1]?.trim() ?? "";
+        if (/^(?:```|(?:#{1,3}|[-*+>]|\d+\.)\s)/.test(nextLine)) {
+          break;
+        }
+        const row = splitTableRow(nextLine);
+        if (!row?.length) {
+          break;
+        }
+        rows.push(header.map((_, column) => row[column] ?? ""));
+        index += 1;
+      }
+      blocks.push({ type: "table", rows, column_header: true });
       continue;
     }
 

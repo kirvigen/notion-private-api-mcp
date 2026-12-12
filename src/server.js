@@ -11,7 +11,7 @@ import { getStyleDocumentation } from "./style-docs.js";
 
 const BLOCK_SCHEMA = z.object({}).catchall(z.unknown());
 const BLOCKS_SCHEMA = z.array(BLOCK_SCHEMA);
-const BLOCKS_DESCRIPTION = "Simplified blocks. Use {type: 'equation', expression: 'x^2'} for a native Equation block, or \\(...\\) inside text for inline LaTeX. Standalone formulas become Equation blocks.";
+const BLOCKS_DESCRIPTION = "Simplified blocks. Use {type: 'equation', expression: 'x^2'} for a native Equation block, or \\(...\\) inside text for inline LaTeX. Standalone formulas become Equation blocks. Use {type: 'table', rows: [[...], [...]], column_header: true} for a native table.";
 
 function textResult(data) {
   return {
@@ -115,7 +115,7 @@ function buildServer() {
 
   server.registerTool("markdown_to_blocks", {
     title: "Markdown To Blocks",
-    description: "Convert Markdown into the simplified block JSON format.",
+    description: "Convert Markdown, including pipe tables, into the simplified block JSON format.",
     inputSchema: {
       markdown: z.string().describe("Markdown source."),
     },
@@ -142,7 +142,7 @@ function buildServer() {
 
   server.registerTool("append_blocks", {
     title: "Append Blocks",
-    description: "Append simplified blocks or Markdown to a page. Inserts at the end by default; pass after_block_id to insert immediately after a specific direct child block.",
+    description: "Append simplified blocks or Markdown to a page, including native tables. Inserts at the end by default; pass after_block_id to insert immediately after a specific direct child block.",
     inputSchema: {
       page_id: z.string().describe("Page id or page URL."),
       markdown: z.string().optional().describe("Markdown content to convert into blocks."),

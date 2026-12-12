@@ -15,6 +15,7 @@ const BLOCK_TYPE_MAP = {
   code: "code",
   equation: "equation",
   divider: "divider",
+  table: "table",
 };
 
 function titleValue(text) {
@@ -70,7 +71,7 @@ function normalizeBlock(block) {
     return { type, expression: block.expression.trim() };
   }
   if (block.runs !== undefined) {
-    if (["code", "divider"].includes(type)) {
+    if (["code", "divider", "table", "image"].includes(type)) {
       throw new Error(`runs is not supported on ${type} blocks.`);
     }
     if (block.text !== undefined) {
@@ -88,6 +89,31 @@ function normalizeBlock(block) {
     if (expression) {
       return { type: "equation", expression };
     }
+  }
+
+  if (type === "table") {
+    const { rows, column_widths: columnWidths } = block;
+    const width = Array.isArray(rows?.[0]) ? rows[0].length : 0;
+    if (!Array.isArray(rows) || width === 0 || !rows.every((row) =>
+      Array.isArray(row) && row.length === width
+      && row.every((cell) => cell === null || ["string", "number", "boolean"].includes(typeof cell)))) {
+      throw new Error("A table needs a nonempty rectangular rows array of text, numbers, booleans, or null.");
+    }
+    if (columnWidths !== undefined && (!Array.isArray(columnWidths)
+      || columnWidths.length !== width
+      || !columnWidths.every((value) => Number.isSafeInteger(value) && value > 0))) {
+      throw new Error("Table column_widths must contain one positive integer per column.");
+    }
+    if (block.children?.length) {
+      throw new Error("Specify a table's cells in rows.");
+    }
+    return {
+      type,
+      rows,
+      columnWidths,
+      columnHeader: block.column_header === true,
+      rowHeader: block.row_header === true,
+    };
   }
 
   return {
@@ -118,6 +144,8 @@ function blockProperties(block) {
       };
     case "equation":
       return { title: titleValue(block.expression) };
+    case "table":
+      return undefined;
     default:
       return {
         title: block.runs ?? richTextValue(block.text),
@@ -165,6 +193,37 @@ function createBlockPayload({ block, id, parentId, spaceId, now, childIds }) {
   return payload;
 }
 
+function addTableRows(block, table, setOps) {
+  const columns = block.rows[0].map((_, index) => `c${index.toString(36).padStart(3, "0")}`);
+  table.format = {
+    table_block_column_order: columns,
+    table_block_column_header: block.columnHeader,
+    table_block_row_header: block.rowHeader,
+  };
+  if (block.columnWidths) {
+    table.format.table_block_column_format = Object.fromEntries(
+      columns.map((column, index) => [column, { width: block.columnWidths[index] }]),
+    );
+  }
+  table.content = block.rows.map((row) => {
+    const id = crypto.randomUUID();
+    const payload = {
+      id,
+      version: 1,
+      type: "table_row",
+      parent_id: table.id,
+      parent_table: "block",
+      alive: true,
+      created_time: table.created_time,
+      last_edited_time: table.last_edited_time,
+      space_id: table.space_id,
+      properties: Object.fromEntries(columns.map((column, index) => [column, richTextValue(row[index])])),
+    };
+    setOps.push({ id, table: "block", path: [], command: "set", args: payload });
+    return id;
+  });
+}
+
 function walkBlocks(inputBlocks, parentId, spaceId, tree, rootIds, depth = 0) {
   if (depth > 50) {
     throw new Error("Block nesting is too deep.");
@@ -188,6 +247,9 @@ function walkBlocks(inputBlocks, parentId, spaceId, tree, rootIds, depth = 0) {
       childIds,
     });
 
+    if (block.type === "table") {
+      addTableRows(block, payload, tree.setOps);
+    }
     tree.setOps.push({
       id,
       table: "block",
